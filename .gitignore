@@ -1,0 +1,11 @@
+# never commit real secrets or state
+.env
+.env.*
+!.env.example
+*.secret
+secrets/
+letsencrypt/
+acme.json
+*.pem
+*.key
+data/

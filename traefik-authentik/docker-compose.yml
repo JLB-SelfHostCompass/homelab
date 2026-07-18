@@ -1,0 +1,45 @@
+# Traefik + a demo protected app, wired to the Authentik forward-auth middleware.
+# Sanitized — replace example.com and provide secrets via .env (never commit it).
+# Authentik itself (server/worker/db/redis) runs in its own compose; here we wire the edge.
+
+services:
+  traefik:
+    image: traefik:v3.1
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedByDefault=false
+      - --providers.file.directory=/dynamic
+      - --providers.file.watch=true
+      - --entryPoints.web.address=:80
+      - --entryPoints.websecure.address=:443
+      - --entryPoints.web.http.redirections.entryPoint.to=websecure
+      - --entryPoints.web.http.redirections.entryPoint.scheme=https
+      - --certificatesResolvers.le.acme.tlsChallenge=true
+      - --certificatesResolvers.le.acme.email=${ACME_EMAIL}
+      - --certificatesResolvers.le.acme.storage=/letsencrypt/acme.json
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./dynamic:/dynamic:ro
+      - ./letsencrypt:/letsencrypt
+    networks: [proxy]
+
+  # Demo app — every real service uses this same label pattern to sit behind SSO.
+  whoami:
+    image: traefik/whoami
+    restart: unless-stopped
+    networks: [proxy]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.whoami.rule=Host(`whoami.example.com`)
+      - traefik.http.routers.whoami.entryPoints=websecure
+      - traefik.http.routers.whoami.tls.certResolver=le
+      # ← this one line gates it behind Authentik SSO:
+      - traefik.http.routers.whoami.middlewares=authentik@file
+
+networks:
+  proxy:
+    external: true   # `docker network create proxy` once; Authentik's outpost joins it too

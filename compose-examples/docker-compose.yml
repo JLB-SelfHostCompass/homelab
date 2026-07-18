@@ -1,0 +1,39 @@
+# Template: services behind the Traefik + Authentik edge (see ../traefik-authentik).
+# The pattern: join the external `proxy` network, add Traefik host+TLS labels, and add
+# `middlewares=authentik@file` to gate it behind single sign-on. Sanitized — example.com, secrets via .env.
+
+services:
+  # Uptime Kuma (status monitoring) — gated behind SSO.
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    restart: unless-stopped
+    volumes:
+      - ./data/uptime-kuma:/app/data
+    networks: [proxy]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.kuma.rule=Host(`status.example.com`)
+      - traefik.http.routers.kuma.entryPoints=websecure
+      - traefik.http.routers.kuma.tls.certResolver=le
+      - traefik.http.routers.kuma.middlewares=authentik@file
+      - traefik.http.services.kuma.loadbalancer.server.port=3001
+
+  # Vaultwarden (password vault) — uses its own auth, so no SSO middleware on the app itself.
+  vaultwarden:
+    image: vaultwarden/server:latest
+    restart: unless-stopped
+    environment:
+      - DOMAIN=https://vault.example.com
+    volumes:
+      - ./data/vaultwarden:/data
+    networks: [proxy]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.vault.rule=Host(`vault.example.com`)
+      - traefik.http.routers.vault.entryPoints=websecure
+      - traefik.http.routers.vault.tls.certResolver=le
+      - traefik.http.services.vault.loadbalancer.server.port=80
+
+networks:
+  proxy:
+    external: true
